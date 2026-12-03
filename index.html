@@ -141,9 +141,19 @@ function escHtml(s){
 // Safe href — blocks javascript:/data: URIs that could execute on click,
 // which malicious RSS/feed content could otherwise smuggle in as a link.
 function safeHref(url){
+  // Only absolute http(s) links are allowed, and the result is HTML-attribute-escaped so a quote in a
+  // feed-supplied URL can never break out of href="..." or data-url="..." (audit 5.2 / 5.5).
   const u = String(url||'').trim();
-  if (/^(javascript|data|vbscript):/i.test(u)) return '#';
-  return u || '#';
+  if (!/^https?:\/\//i.test(u)) return '#';
+  return u.replace(/&/g,'&amp;').replace(/"/g,'&quot;').replace(/'/g,'&#39;').replace(/</g,'&lt;').replace(/>/g,'&gt;');
+}
+// External text (RSS / Telegram) can carry HTML entities such as &amp;. Decode them as plain text first
+// (a <textarea> never runs scripts and raw "<" is neutralised first), then escape, so "Tom &amp; Jerry"
+// shows correctly while any markup stays inert text.
+function cosSafeText(v){
+  const t = document.createElement('textarea');
+  t.innerHTML = String(v == null ? '' : v).replace(/</g, '&lt;');
+  return escHtml(t.value);
 }
 // Route CORS-blocked URLs through Cloudflare Worker proxy
 // Worker must handle: POST {action:'proxy', url:'...'} → returns {ok, status, body, json}
@@ -1760,7 +1770,7 @@ html,body{height:100%;font-family:"DM Sans",sans-serif;background:var(--bg);colo
       </div>
 
       <div id="loginMsg" style="margin-top:10px;font-size:12px;text-align:center;min-height:18px;color:var(--danger)"></div>
-      <div style="text-align:center;margin-top:10px;font-size:10px;color:#aaa;line-height:1.5">By continuing, you agree to our <a href="#" onclick="openLegal('terms')" style="color:#7c3aed">Terms</a> & <a href="#" onclick="openLegal('privacy')" style="color:#7c3aed">Privacy Policy</a><br>🔒 Your data is private and encrypted</div>
+      <div style="text-align:center;margin-top:10px;font-size:10px;color:#aaa;line-height:1.5">By continuing, you agree to our <a href="#" onclick="openLegal('terms')" style="color:#7c3aed">Terms</a> & <a href="#" onclick="openLegal('privacy')" style="color:#7c3aed">Privacy Policy</a><br>🔒 Stored on your device · cloud sync only after you sign in</div>
     </div><!-- /loginFormUI -->
   </div>
 </div>
@@ -1895,11 +1905,11 @@ html,body{height:100%;font-family:"DM Sans",sans-serif;background:var(--bg);colo
   <div style="background:var(--bg);border-radius:20px;padding:24px;max-width:360px;width:100%;border:1px solid rgba(6,182,212,.3)">
     <div style="font-size:36px;text-align:center;margin-bottom:10px">🎁</div>
     <div style="font-family:Syne,sans-serif;font-size:17px;font-weight:800;text-align:center;margin-bottom:6px;color:var(--primary)">Refer & Earn Pro</div>
-    <div style="font-size:12px;color:var(--text3);text-align:center;margin-bottom:16px;line-height:1.6">Share your referral link. When a friend upgrades to Pro, you <strong>both</strong> get 1 month free.</div>
+    <div style="font-size:12px;color:var(--text3);text-align:center;margin-bottom:16px;line-height:1.6">Share your referral link. Rewards are not active yet — Pro is free right now.</div>
     <div style="background:var(--bg3);border-radius:10px;padding:12px;font-size:12px;word-break:break-all;color:var(--primary);font-weight:700;margin-bottom:12px;text-align:center" id="referralLinkDisplay">Loading your link...</div>
     <button class="btn btn-primary btn-block" onclick="copyReferralLink()" style="margin-bottom:8px">📋 Copy Referral Link</button>
     <button class="btn btn-secondary btn-block" onclick="shareReferralLink()" style="margin-bottom:12px">📲 Share via WhatsApp / Instagram</button>
-    <div style="font-size:11px;color:var(--text3);text-align:center;margin-bottom:10px" id="referralStats">Your referrals: 0 &nbsp;|&nbsp; Free months earned: 0</div>
+    <div style="font-size:11px;color:var(--text3);text-align:center;margin-bottom:10px" id="referralStats">Referral rewards are not active yet.</div>
     <button onclick="closeReferralModal()" style="width:100%;background:none;border:none;color:var(--text3);font-size:13px;cursor:pointer">Close</button>
   </div>
 </div>
@@ -4232,6 +4242,22 @@ html,body{height:100%;font-family:"DM Sans",sans-serif;background:var(--bg);colo
           <option value="weekends">Weekends</option>
         </select></div>
     </div>
+    <div class="form-row">
+      <div class="form-group"><label class="form-label">Stop with</label>
+        <select class="form-select" id="alarmChallenge">
+          <option value="">Just dismiss (normal)</option>
+          <option value="reps:Push-ups">💪 Push-ups</option>
+          <option value="reps:Squats">🦵 Squats</option>
+          <option value="reps:Sit-ups">🔥 Sit-ups</option>
+          <option value="math:">🧮 Math problems</option>
+          <option value="breath:">🫁 Breathing cycles</option>
+          <option value="shake:">📳 Shake phone</option>
+        </select></div>
+      <div class="form-group"><label class="form-label">How many</label>
+        <input type="number" class="form-input" id="alarmChallengeCount" min="1" max="100" value="10"></div>
+    </div>
+    <div style="font-size:11px;color:var(--text3);margin:-4px 0 10px;line-height:1.5">With a challenge the alarm keeps ringing until you finish it. It only rings while COS is open and the screen is on — keep a normal phone alarm as backup.</div>
+    <button type="button" class="btn btn-secondary btn-sm btn-block" id="bedsideBtn" onclick="window.ChallengeGate&&ChallengeGate.bedside()" style="margin-bottom:10px">🌙 Bedside mode (keep screen on)</button>
     <button class="btn btn-primary btn-sm btn-block" onclick="addAlarm()" style="margin-bottom:12px">+ Add Alarm</button>
     <div id="alarmsList"></div>
     <div style="font-size:11px;color:var(--text3);margin-top:8px;text-align:center">
@@ -10110,7 +10136,7 @@ async function analyzeDream(entry){
   try{
     const _dp=`Analyze this dream. Dream: "${entry.desc}" Type: ${entry.type}, Vividness: ${entry.vividness}/10, Lucidity: ${entry.lucidity}/10, Signs: ${entry.signs}, Emotions: ${entry.emotions}. Provide: 1) Key symbols 2) Waking life reflection 3) Lucid dreaming coaching 4) Tonight's technique. Under 200 words, practical and warm.`;
     const _dt=await callGroqFast(_dp,'You are an expert dream analyst and lucid dreaming coach.',400);
-    el.innerHTML=`<div class="dream-ai-box"><div style="font-weight:700;margin-bottom:8px">⚡ AI Dream Analysis</div><div style="font-size:13px;line-height:1.7">${_dt.replace(/\n/g,'<br>')}</div></div>`;
+    el.innerHTML=`<div class="dream-ai-box"><div style="font-weight:700;margin-bottom:8px">⚡ AI Dream Analysis</div><div style="font-size:13px;line-height:1.7">${escHtml(_dt).replace(/\n/g,'<br>')}</div></div>`;
   }catch(e){
     el.innerHTML=`<div class="dream-ai-box"><div style="font-size:13px;line-height:1.6"><strong>Dream Analysis:</strong><br>• ${entry.type} dream, vividness: ${entry.vividness}/10<br>• ${entry.lucidity>0?'Lucidity '+entry.lucidity+'/10 — next time, try stabilizing by rubbing your hands or spinning.':'No lucidity yet — do reality checks during similar dream scenarios.'}<br>• Dream signs: ${entry.signs||'note recurring elements next time'}<br>• Tonight: Use MILD. Repeat "When I see ${entry.signs||'unusual things'}, I will realize I am dreaming."</div></div>`;
   }
@@ -10206,22 +10232,51 @@ function addAlarm(){
   const label=document.getElementById('alarmLabel').value||'Alarm',time=document.getElementById('alarmTime').value,sound=document.getElementById('alarmSound').value,repeat=document.getElementById('alarmRepeat').value;
   if(!time){showToast('Please set a time');return;}
   const alarms=JSON.parse(localStorage.getItem('cos_alarms')||'[]');
-  alarms.push({id:Date.now(),label,time,sound,repeat,active:true});
-  localStorage.setItem('cos_alarms',JSON.stringify(alarms));renderAlarms();showToast('⏰ Alarm set: '+time);
-  if(Notification.permission==='default')Notification.requestPermission();
+  const alarm={id:Date.now(),label,time,sound,repeat,active:true};
+  // optional "stop only after a challenge" (push-ups / squats / math / breathing / shake) — see the Challenge Gate
+  const chSel=(document.getElementById('alarmChallenge')||{}).value||'';
+  if(chSel){
+    const cnt=Math.max(1,Math.min(100,parseInt((document.getElementById('alarmChallengeCount')||{}).value,10)||10));
+    const parts=chSel.split(':');
+    alarm.challenge={type:parts[0],name:parts[1]||'',count:cnt};
+  }
+  alarms.push(alarm);
+  localStorage.setItem('cos_alarms',JSON.stringify(alarms));renderAlarms();showToast('⏰ Alarm set: '+time+(alarm.challenge?' · stops only after a challenge':''));
+  if(typeof Notification!=='undefined'&&Notification.permission==='default')Notification.requestPermission();
 }
 function renderAlarms(){
   const el=document.getElementById('alarmsList');if(!el)return;
   const alarms=JSON.parse(localStorage.getItem('cos_alarms')||'[]');
   if(!alarms.length){el.innerHTML='<div class="empty-state"><span class="es-icon">⏰</span><div class="es-text">No alarms set</div></div>';return;}
-  el.innerHTML=alarms.map((a,i)=>`<div class="alarm-item"><div><div style="font-weight:700;font-size:15px">${a.time}</div><div style="font-size:12px;color:var(--text3)">${a.label} · ${a.repeat} · ${a.sound}</div></div><div style="display:flex;gap:8px;align-items:center"><div class="alarm-toggle${a.active?' on':''}" onclick="togAlarm(${i})"></div><button onclick="delAlarm(${i})" style="background:none;border:none;color:var(--danger);cursor:pointer">🗑</button></div></div>`).join('');
+  el.innerHTML=alarms.map((a,i)=>`<div class="alarm-item"><div><div style="font-weight:700;font-size:15px">${escHtml(a.time)}</div><div style="font-size:12px;color:var(--text3)">${escHtml(a.label)} · ${escHtml(a.repeat)} · ${escHtml(a.sound)}${a.challenge?' · 🛡️ '+escHtml((a.challenge.name||a.challenge.type)+' ×'+a.challenge.count):''}</div></div><div style="display:flex;gap:8px;align-items:center"><div class="alarm-toggle${a.active?' on':''}" onclick="togAlarm(${i})"></div><button onclick="delAlarm(${i})" style="background:none;border:none;color:var(--danger);cursor:pointer">🗑</button></div></div>`).join('');
 }
 function togAlarm(i){const a=JSON.parse(localStorage.getItem('cos_alarms')||'[]');a[i].active=!a[i].active;localStorage.setItem('cos_alarms',JSON.stringify(a));renderAlarms();}
 function delAlarm(i){const a=JSON.parse(localStorage.getItem('cos_alarms')||'[]');a.splice(i,1);localStorage.setItem('cos_alarms',JSON.stringify(a));renderAlarms();}
+function _alarmRepeatOk(a,now){
+  const d=(now||new Date()).getDay();
+  if(a.repeat==='weekdays'&&(d===0||d===6))return false;
+  if(a.repeat==='weekends'&&d!==0&&d!==6)return false;
+  return true;
+}
 function checkAlarms(){
-  const now=new Date();const ts=`${String(now.getHours()).padStart(2,'0')}:${String(now.getMinutes()).padStart(2,'0')}`;
-  const alarms=JSON.parse(localStorage.getItem('cos_alarms')||'[]');
-  alarms.forEach(a=>{if(!a.active)return;if(a.time===ts){playAlarmSound(a.sound);if(Notification.permission==='granted')new Notification('⏰ '+a.label,{body:a.time+' · COS'});showToast('⏰ '+a.label,4000);}});
+  const now=new Date(),dayKey=now.toDateString();
+  let alarms;try{alarms=JSON.parse(localStorage.getItem('cos_alarms')||'[]');}catch(e){return;}
+  if(!Array.isArray(alarms))return;
+  let changed=false;
+  alarms.forEach(a=>{
+    if(!a||!a.active||!a.time||!_alarmRepeatOk(a,now))return;     // Weekdays / Weekends were never honoured before
+    const hm=String(a.time).split(':'),due=new Date(now);due.setHours(parseInt(hm[0],10)||0,parseInt(hm[1],10)||0,0,0);
+    const late=now-due;
+    if(late<0||late>5*60*1000)return;           // rings when due; up to 5 min catch-up if the browser throttled the timer
+    if(a.lastFired===dayKey)return;             // once per day (the 30-second tick used to ring twice a minute)
+    a.lastFired=dayKey;changed=true;
+    if(a.repeat==='once')a.active=false;        // 'Once' used to repeat every day
+    if(a.challenge&&window.ChallengeGate){try{ChallengeGate.ring(a);}catch(e){console.warn('challenge alarm',e);}return;}
+    playAlarmSound(a.sound);
+    if(typeof Notification!=='undefined'&&Notification.permission==='granted')new Notification('⏰ '+a.label,{body:a.time+' · COS'});
+    showToast('⏰ '+a.label,4000);
+  });
+  if(changed){localStorage.setItem('cos_alarms',JSON.stringify(alarms));try{renderAlarms();}catch(e){}}
 }
 function playAlarmSound(sound){
   try{const ctx=new(window.AudioContext||window.webkitAudioContext)();const osc=ctx.createOscillator();const gain=ctx.createGain();
@@ -10251,9 +10306,9 @@ function exportData(){
 }
 function importData(e){
   const file=e.target.files[0];if(!file)return;
-  const reader=new FileReader();reader.onload=()=>{try{const data=JSON.parse(reader.result);if(data.logs)localStorage.setItem('cos_logs',JSON.stringify(data.logs));if(data.dreams)localStorage.setItem('cos_dreams',JSON.stringify(data.dreams));showToast('📥 Imported! '+data.logs?.length+' entries');renderRecentLogs();}catch(e){showToast('❌ Invalid file');}};reader.readAsText(file);
+  const reader=new FileReader();reader.onload=()=>{try{const data=JSON.parse(reader.result);if(!data||typeof data!=='object')throw new Error('bad file');if(Array.isArray(data.logs))localStorage.setItem('cos_logs',JSON.stringify(data.logs.slice(0,5000)));if(Array.isArray(data.dreams))localStorage.setItem('cos_dreams',JSON.stringify(data.dreams.slice(0,5000)));showToast('📥 Imported! '+(Array.isArray(data.logs)?data.logs.length:0)+' entries');renderRecentLogs();}catch(e){showToast('❌ Invalid file');}};reader.readAsText(file);
 }
-function clearAllData(){if(confirm('Clear ALL data? Cannot be undone.')){['cos_logs','cos_voice','cos_media','cos_health2','cos_reminders','cos_dreams','cos_rc_today','cos_alarms','cos_game_history','cos_game_best','cos_math_rating','cos_math_daily','cos_math_mode','cos_m24_lvl','cos_events'].forEach(k=>localStorage.removeItem(k));showToast(t('cleared'));renderRecentLogs();}}
+function clearAllData(){if(confirm('Clear ALL COS data stored on this device? This cannot be undone. (Cloud data is removed only by Delete Account.)')){Object.keys(localStorage).filter(k=>/^(cos_|cse_)/.test(k)||k==='hunter_profile_v1'||k==='life_tracker_v1').forEach(k=>localStorage.removeItem(k));showToast(t('cleared'));renderRecentLogs();setTimeout(()=>location.reload(),700);}}
 
 
 // ═══════════════════════════════════════════════════════════
@@ -10961,10 +11016,11 @@ function updateSysToggle(){
 // ═══════════════════════════════════════════════════════════
 //  FEATURE 4 — LEGAL & POLICY PAGES
 // ═══════════════════════════════════════════════════════════
+const COS_PRIVACY_HTML = `<div style="font-size:13px;color:var(--text2);line-height:1.8"><p style="margin-bottom:12px"><strong>Local-first by default.</strong> Your logs, journal entries, health profile, game and Hunter data and settings are stored on this device (browser storage). Without an account nothing is stored on our servers, but some features contact third-party services (listed below).</p><p style="margin-bottom:10px"><strong>If you create an account:</strong> your logs, dreams and health data are synced to Firebase (Google Cloud). We also store usage signals (which tabs you open, when, and for how long) in your private user record.</p><p style="margin-bottom:10px"><strong>AI features:</strong> when you use AI chat, analysis or coaching, or save a dream (which starts an automatic analysis), the text you submit and related context from your entries (this can include log excerpts and profile details) is sent through our Cloudflare Worker to the Groq API. If you add your own API key in AI Hub, requests go from your browser directly to that provider under its terms. Your keys stay on your device. AI output can be wrong; see the Health Disclaimer.</p><p style="margin-bottom:10px"><strong>Other services the app contacts:</strong> Google Fonts, Wikipedia, public news/RSS feeds (through third-party proxy services), the US NIH RxNav service (drug look-ups you type), YouTube thumbnails and Cloudflare Web Analytics (aggregate visit counts). These services can see your IP address and what they serve.</p><p style="margin-bottom:10px"><strong>No selling:</strong> we do not sell, trade or rent your personal data.</p><p style="margin-bottom:10px"><strong>Your controls:</strong> Settings &rarr; Clear All Data erases everything stored on this device. Delete Account removes your cloud data and your login; payment claims you submitted are kept for accounting. Once text has been sent to an AI provider or another service, how long it is kept is governed by that provider's own policy.</p></div>`;
 const LEGAL_DOCS={
   about:{title:'About COS',icon:'🧠',content:`<div style="font-size:13px;color:var(--text2);line-height:1.8"><p style="margin-bottom:12px"><strong>COS</strong> is a personal mind enhancement and cognitive tracking system. It helps users observe, understand, and shape their cognitive states through daily tracking, AI analysis, and evidence-based tools.</p><p style="margin-bottom:12px"><strong>Core Mission:</strong> COS helps users observe and shape cognitive states. It is your personal system for engineering your inner reality — not as escapism, but as clarity.</p><p style="margin-bottom:12px"><strong>Philosophy:</strong> Your thoughts are not you. Your emotions are not you. They are passing processes. You are the observer — the meta-cognitive layer that can watch all of these. This app trains that observer.</p><p><strong>Version:</strong> 10.3 · Local-first · Privacy-focused · No ads</p></div>`},
   terms:{title:'Terms of Service',icon:'📋',content:`<div style="font-size:13px;color:var(--text2);line-height:1.8"><p style="margin-bottom:10px">By using COS, you agree to these terms:</p><p style="margin-bottom:8px"><strong>1. Personal Use:</strong> This app is for personal wellness tracking only. Not for clinical, medical, or professional diagnostic use.</p><p style="margin-bottom:8px"><strong>2. Data Ownership:</strong> All your data belongs to you. It is stored locally on your device by default; it only syncs to our servers (Firebase) if you create an account.</p><p style="margin-bottom:8px"><strong>3. No Warranties:</strong> The app is provided as-is. We make no guarantees about accuracy of AI insights or wellness outcomes.</p><p style="margin-bottom:8px"><strong>4. Modifications:</strong> We may update features. We will never monetize your personal data.</p><p><strong>5. Age:</strong> Users must be 13 or older to use this application.</p></div>`},
-  privacy:{title:'Privacy Policy',icon:'🔒',content:`<div style="font-size:13px;color:var(--text2);line-height:1.8"><p style="margin-bottom:12px"><strong>Local-first by default.</strong> Your logs, journal entries, and settings are stored on your device using browser localStorage. If you don't create an account, nothing leaves your device except what's described below.</p><p style="margin-bottom:10px"><strong>What we store locally:</strong></p><ul style="list-style:disc;margin-left:16px;margin-bottom:12px"><li>Daily consciousness logs</li><li>Dream journal entries</li><li>Health profile data</li><li>App settings and preferences</li><li>Voice memo transcripts (text only)</li></ul><p style="margin-bottom:10px"><strong>If you create an account:</strong> your data syncs to Firebase (Google Cloud) so it's available across your devices. This is optional — the app works fully without signing in.</p><p style="margin-bottom:10px"><strong>AI features:</strong> When you use AI chat, coaching, or analysis features, the relevant text is sent through our Cloudflare Worker to the Groq API to generate a response. This only happens when you actively use an AI feature.</p><p style="margin-bottom:10px"><strong>Analytics:</strong> We use Cloudflare Web Analytics, a cookie-free, privacy-focused tool that reports aggregate visit counts — it does not track individuals or build user profiles.</p><p style="margin-bottom:10px"><strong>What we never do:</strong> Sell your data. Show advertisements. Use third-party ad trackers.</p><p>You can delete all local data at any time via Settings → Clear All Data, or delete your account entirely from the Account section.</p></div>`},
+  privacy:{title:'Privacy Policy',icon:'🔒',content:COS_PRIVACY_HTML},
   health:{title:'Health Disclaimer',icon:'⚕️',content:`<div style="font-size:13px;color:var(--text2);line-height:1.8"><p style="margin-bottom:12px"><strong>IMPORTANT:</strong> COS is a personal wellness tracking tool, not a medical device or diagnostic system.</p><p style="margin-bottom:10px">The AI insights provided are for self-reflection and exploration only. They do not constitute medical advice, psychological diagnosis, or clinical recommendations.</p><p style="margin-bottom:10px"><strong>Do not use this app to:</strong> Replace professional medical care, diagnose mental or physical conditions, make medical decisions, or manage serious mental health conditions without professional support.</p><p style="margin-bottom:10px"><strong>If you are experiencing:</strong> severe depression, anxiety disorders, psychosis, or suicidal thoughts — please seek professional mental health support immediately.</p><p>This app is designed to complement, not replace, professional healthcare.</p></div>`},
   guide:{title:'Feature Guide',icon:'🗺️',content:`<div style="font-size:13px;color:var(--text2);line-height:1.8"><p style="margin-bottom:10px"><strong>📝 Daily Log:</strong> Track 20 consciousness dimensions. Build your personal dataset over time.</p><p style="margin-bottom:8px"><strong>🎵 Brainwave Audio:</strong> Binaural beats and frequencies to shift your brain state.</p><p style="margin-bottom:8px"><strong>🤖 AI Hub:</strong> Your Digital Twin. Ask anything, get personalized pattern analysis.</p><p style="margin-bottom:8px"><strong>📊 Analysis:</strong> Predictions, trends, records, and pattern detection from your logs.</p><p style="margin-bottom:8px"><strong>❤️ Health Profile:</strong> 18-section comprehensive health assessment with AI doctor analysis.</p><p style="margin-bottom:8px"><strong>🌍 World:</strong> Geopolitics → markets intelligence. Understand world forces.</p><p style="margin-bottom:8px"><strong>🛤️ Path:</strong> Cognitive trajectory AI — optimal study and career direction.</p><p style="margin-bottom:8px"><strong>🔬 Science:</strong> Frontier discoveries feed. Expand your possibility space.</p><p style="margin-bottom:8px"><strong>🧩 System:</strong> Themes, account, legal, telemetry — app control center.</p></div>`},
   copyright:{title:'Copyright & License',icon:'©️',content:`<div style="font-size:13px;color:var(--text2);line-height:1.8"><p style="margin-bottom:12px">© 2024 COS. All rights reserved.</p><p style="margin-bottom:10px">This application, including its design, code, and AI-generated content, is proprietary. You may use it for personal purposes only.</p><p style="margin-bottom:10px"><strong>You may not:</strong> Redistribute, sell, or commercially exploit this software. Remove attribution. Use AI models built on this framework without permission.</p><p>The brainwave audio uses procedurally generated tones. No third-party audio copyrights apply.</p></div>`},
@@ -11407,7 +11463,7 @@ async function askAboutNews(){
   const prompt=`Article: "${currentNewsArticle.title}". Content summary: ${currentNewsArticle.summary}. User question: ${q}. Provide a concise, insightful analysis (100-150 words) covering: direct answer, causal implications, what the user should watch or do, and one non-obvious insight.`;
   try{
     const _nt=await callGroqFast(prompt,'You are a sharp geopolitical and strategic analyst.',300);
-    el.innerHTML=`<div class="ai-insight-box"><div style="font-weight:700;margin-bottom:6px">⚡ AI Analysis</div>${_nt.split('\n').join('<br>')}</div>`;
+    el.innerHTML=`<div class="ai-insight-box"><div style="font-weight:700;margin-bottom:6px">⚡ AI Analysis</div>${escHtml(_nt).split('\n').join('<br>')}</div>`;
   }catch(e){el.innerHTML=`<div class="ai-insight-box">Unable to connect to AI. Key insight: ${currentNewsArticle.impact}</div>`;}
 }
 function buildClickableNews(){
@@ -12732,7 +12788,7 @@ const LEGAL_CONTENT={
 <li>You must not attempt to reverse-engineer, copy, or replicate the app</li>
 </ul>
 <h3>User-Generated Content</h3>
-<p>Your logs, dreams, thoughts, and entries belong to you. The app stores them locally on your device. By using AI features, you consent to anonymized data being processed to generate responses.</p>
+<p>Your logs, dreams, thoughts, and entries belong to you. The app stores them locally on your device. By using AI features, you consent to the text you submit, and related context from your entries, being sent to the AI provider to generate responses.</p>
 <h3>Changes to Terms</h3>
 <p>We reserve the right to modify these terms at any time. Continued use constitutes acceptance of updated terms.</p>
 <h3>Termination</h3>
@@ -12751,22 +12807,7 @@ const LEGAL_CONTENT={
   },
   privacy:{
     title:'🔒 Privacy Policy',
-    content:`<h3>Data Collection</h3>
-<p>COS stores all your data locally on your device by default. We do not collect or transmit personal data to external servers without your explicit consent.</p>
-<h3>What We Store Locally</h3>
-<ul>
-<li>Daily consciousness logs and metrics</li>
-<li>Dream journal entries</li>
-<li>Health profile data</li>
-<li>Settings and preferences</li>
-<li>Session behavior for passive tracking features</li>
-</ul>
-<h3>AI Chat Data</h3>
-<p>When you use AI features, relevant messages/context may be sent to the configured AI provider (including the COS Cloudflare Worker/Groq or an optional provider key you supply). Processing is governed by that provider's privacy terms. Do not enter highly sensitive personal data into AI prompts.</p>
-<h3>No Selling of Data</h3>
-<p>We do not sell, trade, or rent your personal data to third parties.</p>
-<h3>Data Deletion</h3>
-<p>You can delete all your data at any time using the Export/Clear function in Settings. This removes all locally stored data permanently.</p>`
+    content:COS_PRIVACY_HTML
   },
   health:{
     title:'🏥 Health Disclaimer',
@@ -13928,7 +13969,7 @@ function init(){
     if(document.getElementById('rcCount'))document.getElementById('rcCount').textContent=cnt;
     if(document.getElementById('rcProgress'))document.getElementById('rcProgress').style.width=Math.min(100,cnt/15*100)+'%';
   }
-  setInterval(checkAlarms,30000);
+  setInterval(()=>checkAlarms(),30000)   /* call through the global name so the Agent Coach wrapper (voice reminders) is actually used */;
   loadCSE();
   loadTradeLog();
   // PERF: Ticker only runs every 60s (was 5s) and only when World tab is active
@@ -14514,7 +14555,7 @@ Be specific, not generic. No disclaimers in output.`;
       'You are a sharp market analyst. Be direct, specific, actionable. 4 numbered points only. No fluff.', 400);
     el.innerHTML = `
       <div style="font-size:11px;font-weight:700;color:var(--primary);margin-bottom:8px;letter-spacing:.5px">🧠 AI MARKET INTELLIGENCE · ${new Date().toLocaleTimeString('en-IN',{hour:'2-digit',minute:'2-digit'})}</div>
-      <div style="font-size:12px;color:var(--text2);line-height:1.7;white-space:pre-wrap">${analysis}</div>`;
+      <div style="font-size:12px;color:var(--text2);line-height:1.7;white-space:pre-wrap">${escHtml(analysis)}</div>`;
   } catch(e) {
     el.innerHTML = '<div style="color:var(--text3);font-size:12px">⚠️ AI analysis unavailable — Groq Worker offline</div>';
   }
@@ -14613,15 +14654,15 @@ function renderLiveWorldNews(news) {
   }
   const sevColor = { high: '#ef4444', medium: '#f59e0b', low: '#10b981' };
   el.innerHTML = news.map(n => `
-    <div class="geo-event" style="border-left:3px solid ${sevColor[n.severity]||'#7c3aed'};padding:10px 10px 10px 14px;margin-bottom:10px;background:var(--bg2);border-radius:0 10px 10px 0;cursor:pointer" onclick="${n.url?'window.open(\''+n.url+'\',\'_blank\')':'void(0)'}">
+    <div class="geo-event" style="border-left:3px solid ${sevColor[n.severity]||'#7c3aed'};padding:10px 10px 10px 14px;margin-bottom:10px;background:var(--bg2);border-radius:0 10px 10px 0;cursor:pointer" ${(n.url&&safeHref(n.url)!=='#')?`data-url="${safeHref(n.url)}" onclick="window.open(this.dataset.url,'_blank','noopener,noreferrer')"`:''}>
       <div style="display:flex;align-items:center;gap:6px;margin-bottom:4px">
-        <span style="font-size:18px">${n.region||'🌍'}</span>
-        <span style="font-size:10px;font-weight:700;color:${sevColor[n.severity]||'#7c3aed'};text-transform:uppercase;background:rgba(0,0,0,.06);padding:2px 7px;border-radius:10px">${n.severity||'update'}</span>
-        <span style="font-size:10px;color:var(--text3);margin-left:auto">${n.date||'🔴 LIVE'}</span>
+        <span style="font-size:18px">${escHtml(n.region||'🌍')}</span>
+        <span style="font-size:10px;font-weight:700;color:${sevColor[n.severity]||'#7c3aed'};text-transform:uppercase;background:rgba(0,0,0,.06);padding:2px 7px;border-radius:10px">${escHtml(n.severity||'update')}</span>
+        <span style="font-size:10px;color:var(--text3);margin-left:auto">${escHtml(n.date||'🔴 LIVE')}</span>
       </div>
-      <div style="font-weight:800;font-size:13px;color:var(--text);margin-bottom:3px">${n.headline||n.title||n.topic||''}</div>
-      <div style="font-size:12px;color:var(--text2);line-height:1.5;margin-bottom:4px">${n.status||n.meta||''}</div>
-      <div style="font-size:11px;color:var(--success);font-weight:600">📊 ${n.impact||'Monitoring...'}</div>
+      <div style="font-weight:800;font-size:13px;color:var(--text);margin-bottom:3px">${cosSafeText(n.headline||n.title||n.topic||'')}</div>
+      <div style="font-size:12px;color:var(--text2);line-height:1.5;margin-bottom:4px">${cosSafeText(n.status||n.meta||'')}</div>
+      <div style="font-size:11px;color:var(--success);font-weight:600">📊 ${cosSafeText(n.impact||'Monitoring...')}</div>
     </div>
   `).join('');
 }
@@ -14792,12 +14833,12 @@ async function _fetchTelegramIntelPanel() {
   el.innerHTML = `
     <div style="font-size:11px;font-weight:700;color:var(--text3);letter-spacing:.5px;padding:4px 0 8px">📱 TELEGRAM INTEL · UNVERIFIED SIGNALS</div>
     ${results.map(r => `
-      <div style="border-left:3px solid ${catColor[r.cat]||'#7c3aed'};padding:8px 8px 8px 12px;margin-bottom:8px;background:var(--bg2);border-radius:0 8px 8px 0;cursor:pointer" onclick="window.open('${r.url}','_blank')">
+      <div style="border-left:3px solid ${catColor[r.cat]||'#7c3aed'};padding:8px 8px 8px 12px;margin-bottom:8px;background:var(--bg2);border-radius:0 8px 8px 0;cursor:pointer" ${(r.url&&safeHref(r.url)!=='#')?`data-url="${safeHref(r.url)}" onclick="window.open(this.dataset.url,'_blank','noopener,noreferrer')"`:''}>
         <div style="display:flex;justify-content:space-between;margin-bottom:3px">
-          <span style="font-size:10px;font-weight:700;color:${catColor[r.cat]||'#7c3aed'}">${r.label}</span>
-          <span style="font-size:10px;color:var(--text3)">${r.date}</span>
+          <span style="font-size:10px;font-weight:700;color:${catColor[r.cat]||'#7c3aed'}">${escHtml(r.label)}</span>
+          <span style="font-size:10px;color:var(--text3)">${escHtml(r.date)}</span>
         </div>
-        <div style="font-size:12px;color:var(--text2);line-height:1.5">${r.text}</div>
+        <div style="font-size:12px;color:var(--text2);line-height:1.5">${cosSafeText(r.text)}</div>
         <div style="font-size:10px;color:var(--text3);margin-top:3px">⚠️ Unverified · cross-check before acting</div>
       </div>
     `).join('')}`;
@@ -15137,6 +15178,14 @@ function cosBrainSync() {
     }
   } catch(e) {}
 
+  // ── APP USE / BREAK GATE (written by the Challenge Gate; numbers only) ──
+  try {
+    const _gs = JSON.parse(localStorage.getItem('cos_gate_state') || 'null');
+    if (_gs && _gs.date === new Date().toDateString()) {
+      COS_BRAIN.appUse = { todayMin: Math.round((_gs.todaySec || 0) / 60), sinceBreakMin: Math.round((_gs.sinceBreakSec || 0) / 60), breaksToday: _gs.breaksToday || 0, skipsToday: _gs.skipsToday || 0 };
+    }
+  } catch(e) {}
+
   // ── LUCID DREAM INTENTION ──
   try {
     const _intentionRaw = localStorage.getItem('cos_lucid_intention');
@@ -15259,6 +15308,7 @@ function buildCOSBrainContext() {
   if (b.lifeTracker) ctx += `\n\n── LIFE TRACKER ── ${b.lifeTracker.lifePct}% through an estimated ${b.lifeTracker.lifeExpectancy}-year lifespan`;
   if (b.challenges?.length) ctx += `\n\n── ACTIVE CHALLENGES ── ${b.challenges.map(ch => `${ch.name}: ${ch.pct}% (${ch.streak}d streak)`).join(' | ')}`;
   if (b.games?.totalSessions) ctx += `\n\n── BRAIN TRAINING ── ${b.games.totalSessions} games logged · last: ${b.games.gameName}${b.games.recentScore != null ? ' (score ' + b.games.recentScore + ')' : ''}${b.games.playsToday ? ' · ' + b.games.playsToday + ' today' : ''}${b.games.mathRating ? ' · math-duel rating ' + b.games.mathRating : ''}${b.games.dailyStreak ? ' · daily math streak ' + b.games.dailyStreak + 'd' : ''}`;
+  if (b.appUse && (b.appUse.todayMin || b.appUse.breaksToday || b.appUse.skipsToday)) ctx += `\n\n── APP USE TODAY ── ${b.appUse.todayMin} min in COS · ${b.appUse.sinceBreakMin} min since last break · ${b.appUse.breaksToday} challenge break(s) done · ${b.appUse.skipsToday} skipped`;
   
   if (b.alerts.length) ctx += `\n\n── SYSTEM ALERTS ── ${b.alerts.map(a=>a.msg).join(' · ')}`;
   
@@ -15988,9 +16038,11 @@ setTimeout(() => {
 <script>
 window.saveSession = async function(state, focusScore){
   try {
-    await db.collection('sessions').add({
-      state: state, focusScore: focusScore,
-      timestamp: Date.now(), userId: getCurrentUser()?.id || 'guest'
+    const _su = (typeof auth !== 'undefined' && auth) ? auth.currentUser : null;
+    if (!_su) { showToast('Sign in to save sessions to the cloud'); return; }
+    // private per-user location (owner-only rule) instead of a shared collection
+    await db.collection('users').doc(_su.uid).collection('sessions').add({
+      state: state, focusScore: focusScore, timestamp: Date.now()
     });
     showToast('✅ Session saved to cloud');
   } catch(e) { showToast('⚠️ ' + e.message); }
@@ -16000,9 +16052,14 @@ window.saveSession = async function(state, focusScore){
 // ─── COGNITIVE REPORT CARD ──────────────────────────────────
 async function calculateDailyScore(){
   try {
-    const snapshot = await db.collection('sessions').get();
+    // only MY sessions from today (was: every user's sessions, unbounded reads on each open)
+    const _du = (typeof auth !== 'undefined' && auth) ? auth.currentUser : null;
     let total = 0, count = 0;
     const today = new Date().toDateString();
+    const _dayStart = new Date(); _dayStart.setHours(0, 0, 0, 0);
+    const snapshot = _du
+      ? await db.collection('users').doc(_du.uid).collection('sessions').where('timestamp', '>=', _dayStart.getTime()).limit(200).get()
+      : { forEach() {} };
     snapshot.forEach(doc => {
       const d = doc.data();
       // Only today's sessions
@@ -16878,7 +16935,7 @@ async function initWorldTab() {
     container.innerHTML = news.slice(0,8).map(n => `
       <div style="background:var(--bg3);border-radius:10px;padding:12px;margin-bottom:8px;font-size:13px">
         <p style="color:var(--text2);line-height:1.6">${n.story.replace(/<[^>]+>/g,'').slice(0,180)}...</p>
-        <a href="${n.links?.[0]?.content_urls?.desktop?.page||'#'}"
+        <a href="${safeHref(n.links?.[0]?.content_urls?.desktop?.page||'#')}"
            target="_blank" style="color:var(--primary);font-size:11px;font-weight:700">Read more →</a>
       </div>
     `).join('') || '<p style="color:var(--text3)">No news loaded.</p>';
@@ -16924,7 +16981,8 @@ setTimeout(checkWorkerHealth, 2500);
 function logBehavior(tabId, action) {
   try {
     const _cu = (typeof getCurrentUser === 'function') ? getCurrentUser() : null;
-    const uid = _cu?.id || null;
+    const uid = _cu?.id || null;   // local profile label (kept in the local log only)
+    const fbUid = (typeof auth !== 'undefined' && auth && auth.currentUser) ? auth.currentUser.uid : null;  // Firestore path = real uid
     const entry = {
       tab: tabId,
       action: action, // 'open' | 'log_saved' | 'dream_saved' | 'ai_chat' | 'audio_played'
@@ -16938,8 +16996,8 @@ function logBehavior(tabId, action) {
     if (hist.length > 500) hist.length = 500;
     localStorage.setItem('cos_behavior', JSON.stringify(hist));
     // Silent Firestore write for logged-in users (best-effort, no await)
-    if (uid && typeof db !== 'undefined') {
-      db.collection('users').doc(uid).collection('behavior').add({
+    if (fbUid && typeof db !== 'undefined') {
+      db.collection('users').doc(fbUid).collection('behavior').add({
         ...entry,
         syncedAt: firebase.firestore.FieldValue.serverTimestamp()
       }).catch(() => {}); // never throw
@@ -17495,7 +17553,7 @@ Be direct, specific, and reference the actual dream content. Max 150 words.`;
 
   try {
     const analysis = await callGroqFast(text, system, 300);
-    outEl.innerHTML = `<div class="dream-ai-box"><div style="font-weight:700;margin-bottom:6px;color:var(--primary)">🌅 Dream Analysis</div><div style="font-size:12px;color:var(--text2);line-height:1.7;white-space:pre-wrap">${analysis}</div></div>`;
+    outEl.innerHTML = `<div class="dream-ai-box"><div style="font-weight:700;margin-bottom:6px;color:var(--primary)">🌅 Dream Analysis</div><div style="font-size:12px;color:var(--text2);line-height:1.7;white-space:pre-wrap">${escHtml(analysis)}</div></div>`;
     showToast('✨ Dream analyzed!');
   } catch(e) {
     outEl.innerHTML = `<div style="color:var(--danger);font-size:12px">❌ ${e.message}</div>`;
@@ -17931,11 +17989,8 @@ function openReferralModal() {
   document.getElementById('referralLinkDisplay').textContent = refLink;
   // Load referral stats
   if (user) {
-    db.collection('referrals').where('referrer', '==', user.uid).get().then(snap => {
-      const count = snap.size;
-      const freeMonths = snap.docs.filter(d => d.data().rewarded).length;
-      document.getElementById('referralStats').textContent = `Your referrals: ${count}  |  Free months earned: ${freeMonths}`;
-    }).catch(() => {});
+    // Referral counting/rewards need a server-side step that does not exist yet, so no numbers are claimed.
+    document.getElementById('referralStats').textContent = 'Referral rewards are not active yet — your link still works for sharing.';
   }
 }
 
@@ -17955,11 +18010,18 @@ function shareReferralLink() {
 // Check referral on load
 (function checkReferral() {
   const params = new URLSearchParams(window.location.search);
-  const ref = params.get('ref');
-  if (ref && auth.currentUser) {
-    db.collection('referrals').add({ referrer_code: ref, new_user: auth.currentUser.uid, at: new Date().toISOString(), rewarded: false })
-      .catch(() => {});
-  }
+  const ref = (params.get('ref') || '').trim();
+  if (!/^COS_[A-Z0-9]{1,16}$/.test(ref)) return;            // only our own code format is accepted
+  // auth.currentUser is still null at page load: wait for the real sign-in state, once per device.
+  let unsub = null;
+  unsub = auth.onAuthStateChanged(function (u) {
+    if (!u) return;
+    if (unsub) unsub();
+    if (localStorage.getItem('cos_ref_sent_' + u.uid)) return;
+    // one record per new user (doc id = uid) so reloads cannot create duplicates
+    db.collection('referrals').doc(u.uid).set({ referrer_code: ref, new_user: u.uid, at: new Date().toISOString(), rewarded: false })
+      .then(() => localStorage.setItem('cos_ref_sent_' + u.uid, '1')).catch(() => {});
+  });
 })();
 
 // ── DEV PANEL ────────────────────────────────────────────────
@@ -17978,7 +18040,7 @@ const _devLogs = [];
       if (_devLogs.length > 200) _devLogs.shift();
       if (_devPanelOpen) {
         const el = document.getElementById('dpLogsContent');
-        if (el) { el.innerHTML = _devLogs.slice(-80).map(l => `<div style="color:${l.color}">[${l.t}] ${l.level.toUpperCase()}: ${l.msg.slice(0,200)}</div>`).join('');
+        if (el) { el.innerHTML = _devLogs.slice(-80).map(l => `<div style="color:${l.color}">[${l.t}] ${l.level.toUpperCase()}: ${escHtml(l.msg.slice(0,200))}</div>`).join('');
           el.scrollTop = el.scrollHeight; }
       }
     };
@@ -18005,7 +18067,7 @@ function devTab(btn, panelId) {
   if (panelId === 'dpPro') { devLoadProStatus(); devLoadPendingPro(); }
   if (panelId === 'dpLogs') {
     const el = document.getElementById('dpLogsContent');
-    if (el) el.innerHTML = _devLogs.slice(-80).map(l => `<div style="color:${l.color}">[${l.t}] ${l.level.toUpperCase()}: ${l.msg.slice(0,200)}</div>`).join('');
+    if (el) el.innerHTML = _devLogs.slice(-80).map(l => `<div style="color:${l.color}">[${l.t}] ${l.level.toUpperCase()}: ${escHtml(l.msg.slice(0,200))}</div>`).join('');
   }
 }
 
@@ -18035,8 +18097,9 @@ function devLoadStorage() {
   let html = `<div style="color:#7c3aed;font-weight:700;margin-bottom:4px">COS KEYS (${cosKeys.length})</div>`;
   cosKeys.forEach(k => {
     const v = localStorage.getItem(k) || '';
-    const preview = v.length > 80 ? v.slice(0,80)+'…' : v;
-    html += `<div style="margin-bottom:6px"><span style="color:#a78bfa">${k}</span><br><span style="color:#555">${preview}</span></div>`;
+    const secret = /key|token|secret|pass/i.test(k);   // never show API keys / tokens in the debug view
+    const preview = secret ? '•••• (' + v.length + ' chars hidden)' : (v.length > 80 ? v.slice(0,80)+'…' : v);
+    html += `<div style="margin-bottom:6px"><span style="color:#a78bfa">${escHtml(k)}</span><br><span style="color:#555">${escHtml(preview)}</span></div>`;
   });
   html += `<div style="color:#444;font-weight:700;margin:8px 0 4px">OTHER KEYS (${otherKeys.length})</div>`;
   otherKeys.forEach(k => { html += `<span style="color:#444">${k}</span><br>`; });
@@ -18840,15 +18903,20 @@ async function executeDeleteAccount() {
     // 1. Delete Firestore data
     if (user) {
       const uid = user.uid;
-      const colls = ['logs','dreams','health','sessions','pro','media','referrals'];
+      // every subcollection the app writes (insights / behavior / tabDwell were missing), deleted in pages until empty
+      const colls = ['logs','dreams','health','sessions','pro','media','insights','behavior','tabDwell'];
       for (const coll of colls) {
         try {
-          const snap = await db.collection('users').doc(uid).collection(coll).limit(100).get();
-          const batch = db.batch();
-          snap.docs.forEach(d => batch.delete(d.ref));
-          if (!snap.empty) await batch.commit();
+          for (let page = 0; page < 200; page++) {
+            const snap = await db.collection('users').doc(uid).collection(coll).limit(400).get();
+            if (snap.empty) break;
+            const batch = db.batch();
+            snap.docs.forEach(d => batch.delete(d.ref));
+            await batch.commit();
+          }
         } catch(e) { console.warn('Delete collection error:', e); }
       }
+      try { await db.collection('referrals').doc(uid).delete(); } catch(e) {}
       // Delete user doc
       try { await db.collection('users').doc(uid).delete(); } catch(e) {}
       // Delete pro payments
@@ -19587,8 +19655,7 @@ const PassiveMind = {
     // Best-effort Firestore sync (per-user, private) so this survives a
     // localStorage clear and can eventually feed real cross-device stats.
     try {
-      const _cu = (typeof getCurrentUser === 'function') ? getCurrentUser() : null;
-    const uid = _cu?.id || null;
+      const uid = (typeof auth !== 'undefined' && auth && auth.currentUser) ? auth.currentUser.uid : null;  // real Firebase uid
       if (uid && typeof db !== 'undefined') {
         db.collection('users').doc(uid).collection('tabDwell').doc(tabName).set({
           totalSeconds: firebase.firestore.FieldValue.increment(durationSec),
@@ -19973,7 +20040,8 @@ function initTwinRotation() {
   function startAutoRotate() {
     clearInterval(twinAutoRotate);
     twinAutoRotate = setInterval(() => {
-      if (!twinDragging) {
+      // only animate while the page is visible and the scene is actually on screen (was: 20 updates/s forever)
+      if (!twinDragging && !document.hidden && scene.offsetParent !== null) {
         twinRotY += 0.2;
         applyRotation();
       }
@@ -20501,7 +20569,7 @@ const AgentCoach = (() => {
       const ts = now.toTimeString().slice(0, 5);
       const alarms = JSON.parse(localStorage.getItem('cos_alarms') || '[]');
       alarms.forEach(a => {
-        if (a.active && a.time === ts && a.voiceText) {
+        if (a.active && a.time === ts && a.voiceText && a.lastFired !== now.toDateString() && _alarmRepeatOk(a, now)) {
           remind(a.label, a.voiceText);
         }
       });
@@ -21010,7 +21078,7 @@ document.addEventListener('DOMContentLoaded', () => {
         const ts = now.toTimeString().slice(0, 5);
         const alarms = JSON.parse(localStorage.getItem('cos_alarms') || '[]');
         alarms.forEach(a => {
-          if (a.active && a.time === ts && a.voiceText) AgentCoach.remind(a.label, a.voiceText);
+          if (a.active && a.time === ts && a.voiceText && a.lastFired !== now.toDateString() && _alarmRepeatOk(a, now)) AgentCoach.remind(a.label, a.voiceText);
         });
         orig();
       };
@@ -21978,6 +22046,455 @@ document.addEventListener('DOMContentLoaded', () => {
   };
   injectCss(); registerMenu();
   try { const g = $('gamesGrid'); if (g && g.children.length && typeof buildGamesGrid === 'function') buildGamesGrid(); } catch (e) {}
+})();
+
+</script>
+
+<script id="cos-challenge-gate">
+/* ═══════════════════════════════════════════════════════════════
+   COS CHALLENGE GATE v1.0  (isolated script block)
+   1) Focus Guard  — after N minutes of ACTIVE use the app locks until a challenge is finished.
+   2) Challenge alarms — an alarm keeps ringing until its challenge is finished.
+   Honest limits: it only works inside COS (a web app cannot block other apps or the phone);
+   rep counting is honour-based (tap per rep, rate-limited); a PWA alarm only rings while COS is
+   open with the screen on. No network, no AI calls; all dynamic text is set with textContent.
+   ═══════════════════════════════════════════════════════════════ */
+(function () {
+  'use strict';
+  if (window.ChallengeGate) return;
+
+  const $ = (id) => document.getElementById(id);
+  const lsGet = (k, d) => { try { const v = localStorage.getItem(k); return v == null ? d : JSON.parse(v); } catch (e) { return d; } };
+  const lsSet = (k, v) => { try { localStorage.setItem(k, JSON.stringify(v)); } catch (e) {} };
+  const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
+  const toast = (m, ms) => { try { if (typeof showToast === 'function') showToast(m, ms); } catch (e) {} };
+  const logEv = (type, data) => { try { if (window.COSEvents) window.COSEvents.push(type, 'gate', data || {}); } catch (e) {} };
+  const dayKey = () => new Date().toDateString();
+  function el(tag, cls, text) { const e = document.createElement(tag); if (cls) e.className = cls; if (text != null) e.textContent = text; return e; }
+
+  const CFG_KEY = 'cos_gate_cfg', ST_KEY = 'cos_gate_state', RING_KEY = 'cos_alarm_ring';
+  const TYPES = { reps: 1, math: 1, breath: 1, shake: 1 };
+  const DEFAULT_CFG = { enabled: false, limitMin: 30, type: 'reps', name: 'Push-ups', count: 10, allowSkip: true, hunterSync: true };
+  const HUNTER_IDS = { 'push-ups': 'pushups', 'squats': 'squats', 'sit-ups': 'situps' };
+  const repGap = (name) => (/push/i.test(name) ? 1200 : /squat|sit/i.test(name) ? 1000 : 900);   // ms between taps that still count
+
+  function cleanChallenge(ch) {
+    ch = ch && typeof ch === 'object' ? ch : {};
+    const type = TYPES[ch.type] ? ch.type : 'reps';
+    const def = type === 'math' ? 5 : type === 'breath' ? 3 : type === 'shake' ? 20 : 10;
+    return { type: type, name: String(ch.name || (type === 'reps' ? 'Push-ups' : '')).slice(0, 30), count: clamp(parseInt(ch.count, 10) || def, 1, 200) };
+  }
+  function cfg() {
+    const raw = lsGet(CFG_KEY, {}); const c = Object.assign({}, DEFAULT_CFG, raw && typeof raw === 'object' ? raw : {});
+    const ch = cleanChallenge(c); c.type = ch.type; c.name = ch.name; c.count = ch.count; c.limitMin = clamp(parseInt(c.limitMin, 10) || 30, 1, 480);
+    c.enabled = !!c.enabled; c.allowSkip = c.allowSkip !== false; c.hunterSync = c.hunterSync !== false; return c;
+  }
+  const saveCfg = (c) => lsSet(CFG_KEY, c);
+  function gstate() {
+    const s = lsGet(ST_KEY, null); const k = dayKey();
+    const base = { date: k, todaySec: 0, sinceBreakSec: 0, breaksToday: 0, skipsToday: 0, locked: null };
+    if (!s || typeof s !== 'object') return base;
+    const out = Object.assign(base, s);
+    ['todaySec', 'sinceBreakSec', 'breaksToday', 'skipsToday'].forEach((f) => { out[f] = isFinite(out[f]) && out[f] >= 0 ? out[f] : 0; });
+    if (out.locked) out.locked = Object.assign({ progress: 0 }, cleanChallenge(out.locked), { progress: clamp(parseInt(out.locked.progress, 10) || 0, 0, 200), startedAt: out.locked.startedAt || Date.now() });
+    return out;
+  }
+  const saveSt = (s) => lsSet(ST_KEY, s);
+
+  /* ───────── siren, vibration, wake lock ───────── */
+  const Siren = {
+    ctx: null, osc: null, gain: null, iv: null, vib: null, active: false,
+    start() {
+      if (this.active) return; this.active = true;
+      try {
+        const AC = window.AudioContext || window.webkitAudioContext;
+        if (AC) {
+          this.ctx = new AC(); if (this.ctx.resume) this.ctx.resume();
+          this.osc = this.ctx.createOscillator(); this.gain = this.ctx.createGain(); this.osc.type = 'square';
+          this.osc.connect(this.gain); this.gain.connect(this.ctx.destination); this.gain.gain.value = 0.08; this.osc.start();
+          let hi = false, step = 0;
+          this.iv = setInterval(() => { hi = !hi; step++; try { this.osc.frequency.value = hi ? 880 : 660; this.gain.gain.value = Math.min(0.5, 0.08 + step * 0.01); } catch (e) {} }, 450);   // gets louder every few seconds
+        }
+      } catch (e) {}
+      this.vib = setInterval(() => { try { if (navigator.vibrate) navigator.vibrate([400, 200, 400]); } catch (e) {} }, 1500);
+    },
+    stop() {
+      this.active = false; clearInterval(this.iv); clearInterval(this.vib);
+      try { if (this.osc) this.osc.stop(); } catch (e) {}
+      try { if (this.ctx && this.ctx.close) this.ctx.close(); } catch (e) {}
+      this.ctx = this.osc = this.gain = null; this.iv = this.vib = null;
+      try { if (navigator.vibrate) navigator.vibrate(0); } catch (e) {}
+    },
+    blocked() { return !!(this.ctx && this.ctx.state === 'suspended'); },    // autoplay policy: needs one tap
+    resume() { try { if (this.ctx && this.ctx.resume) this.ctx.resume(); } catch (e) {} },
+  };
+  let wake = null, wakeWanted = 0, wakePending = false;
+  async function acquireWake() {
+    wakeWanted++;
+    try {
+      if (navigator.wakeLock && navigator.wakeLock.request && !wake && !wakePending) {
+        wakePending = true;
+        const lock = await navigator.wakeLock.request('screen'); wakePending = false;
+        if (wakeWanted === 0) { try { lock.release(); } catch (e) {} }      // the challenge ended before the request resolved
+        else wake = lock;
+      }
+    } catch (e) { wake = null; wakePending = false; }
+  }
+  function releaseWake() { wakeWanted = Math.max(0, wakeWanted - 1); if (wakeWanted === 0) { try { if (wake && wake.release) wake.release(); } catch (e) {} wake = null; } }
+  document.addEventListener('visibilitychange', () => {
+    if (document.visibilityState === 'visible' && wakeWanted > 0 && !wake && !wakePending) {
+      try { wakePending = true; navigator.wakeLock.request('screen').then((l) => { wakePending = false; if (wakeWanted === 0) { try { l.release(); } catch (e) {} } else wake = l; }).catch(() => { wakePending = false; }); } catch (e) { wakePending = false; }
+    }
+  });
+  const buzz = (ms) => { try { if (navigator.vibrate) navigator.vibrate(ms); } catch (e) {} };
+
+  /* ───────── CSS ───────── */
+  const CSS = `
+  body.cg-lock{overflow:hidden}
+  .cg-overlay{position:fixed;inset:0;z-index:2147483000;background:rgba(8,8,22,.97);color:#fff;display:flex;align-items:center;justify-content:center;padding:18px;overflow:auto;-webkit-overflow-scrolling:touch}
+  .cg-box{width:100%;max-width:400px;text-align:center}
+  .cg-emoji{font-size:54px;line-height:1.1}.cg-title{font-family:Syne,sans-serif;font-weight:800;font-size:24px;margin:6px 0}
+  .cg-sub{font-size:14px;opacity:.85;line-height:1.5;margin-bottom:14px;word-break:break-word}
+  .cg-big{font-family:Syne,sans-serif;font-weight:800;font-size:46px;margin:6px 0}
+  .cg-bar{height:10px;border-radius:6px;background:rgba(255,255,255,.15);overflow:hidden;margin:6px 0 14px}.cg-bar>div{height:100%;width:0;background:linear-gradient(90deg,#7c3aed,#06b6d4);transition:width .25s}
+  .cg-tap{width:100%;min-height:88px;border-radius:20px;border:0;background:linear-gradient(135deg,#7c3aed,#ec4899);color:#fff;font-size:26px;font-weight:800;touch-action:manipulation}
+  .cg-tap:active{transform:scale(.98)}
+  .cg-hint{font-size:12px;opacity:.7;margin:10px 0;line-height:1.5}.cg-warn{min-height:20px;font-size:13px;font-weight:700;color:#fbbf24;margin:6px 0}
+  .cg-q{font-family:Syne,sans-serif;font-weight:800;font-size:34px;margin:6px 0 14px;word-break:break-word}
+  .cg-opts{display:grid;grid-template-columns:1fr 1fr;gap:10px}
+  .cg-opt{min-height:64px;border-radius:14px;border:2px solid rgba(255,255,255,.25);background:rgba(255,255,255,.08);color:#fff;font-size:22px;font-weight:800;touch-action:manipulation}
+  .cg-opt.bad{background:rgba(239,68,68,.45);border-color:#ef4444}.cg-opt:disabled{opacity:.55}
+  .cg-circle{width:130px;height:130px;border-radius:50%;margin:10px auto 14px;background:radial-gradient(circle,#06b6d4,#7c3aed);transition:transform 1s linear;opacity:.9}
+  .cg-breath{font-size:18px;font-weight:700;margin-bottom:8px}
+  .cg-btn{display:block;width:100%;margin:10px 0 0;padding:12px;border-radius:12px;border:0;background:#7c3aed;color:#fff;font-size:15px;font-weight:700}.cg-btn:disabled{opacity:.4}
+  .cg-link{background:none;border:0;color:rgba(255,255,255,.55);text-decoration:underline;font-size:12px;margin-top:14px;padding:8px}
+  .cg-input{width:100%;padding:10px;border-radius:10px;border:1px solid rgba(255,255,255,.3);background:rgba(255,255,255,.08);color:#fff;font-size:15px;margin:8px 0;text-align:center}
+  .cg-sound{background:#f59e0b;color:#111}
+  .cg-shake{animation:cgShake .3s}@keyframes cgShake{0%,100%{transform:translateX(0)}25%{transform:translateX(-7px)}75%{transform:translateX(7px)}}
+  .cg-bed{position:fixed;inset:0;z-index:2147482900;background:#000;color:#9ca3af;display:flex;flex-direction:column;align-items:center;justify-content:center;text-align:center;padding:20px}
+  .cg-bed .clk{font-family:Syne,sans-serif;font-weight:800;font-size:64px;color:#d1d5db}.cg-bed .nxt{font-size:15px;margin:10px 0 24px}
+  `;
+  function injectCss() { if ($('cg-style')) return; const st = document.createElement('style'); st.id = 'cg-style'; st.textContent = CSS; (document.head || document.documentElement).appendChild(st); }
+
+  /* ───────── math challenge questions (multiple choice, tappable) ───────── */
+  function shuffle(a) { for (let i = a.length - 1; i > 0; i--) { const j = Math.floor(Math.random() * (i + 1)); const t = a[i]; a[i] = a[j]; a[j] = t; } return a; }
+  function mathQ(i) {
+    const lvl = clamp(3 + Math.floor(i / 2), 3, 6); let p = null;
+    try { if (window.MathArena && window.MathArena._t && window.MathArena._t.genArith) p = window.MathArena._t.genArith(Math.random, lvl); } catch (e) {}
+    if (!p || !isFinite(p.a)) { const a = 12 + Math.floor(Math.random() * 38), b = 3 + Math.floor(Math.random() * 9); p = { q: a + ' \u00D7 ' + b, a: a * b }; }
+    const set = new Set([p.a]), deltas = [1, -1, 2, -2, 5, -5, 10, -10, 11, -11, 20, -20];
+    let guard = 0;
+    while (set.size < 4 && guard++ < 200) { const v = p.a + deltas[Math.floor(Math.random() * deltas.length)]; if (v !== p.a) set.add(v); }
+    return { q: p.q, a: p.a, opts: shuffle(Array.from(set)) };
+  }
+
+  /* ───────── the overlay engine ───────── */
+  let cur = null, suspended = null; const queue = [];
+
+  function persist(c) {
+    try {
+      if (c.opts.kind === 'alarm') { const r = lsGet(RING_KEY, null); if (r) { r.progress = c.progress; lsSet(RING_KEY, r); } }
+      else if (c.opts.kind === 'screen') { const s = gstate(); if (s.locked) { s.locked.progress = c.progress; saveSt(s); } }
+    } catch (e) {}
+  }
+  function setT(c, fn, ms) { const id = setTimeout(fn, ms); c.cleanup.push(() => clearTimeout(id)); return id; }
+  function warn(c, msg) { if (c.warnEl) c.warnEl.textContent = msg || ''; }
+  function updProg(c) {
+    if (c.bigEl) c.bigEl.textContent = c.progress + ' / ' + c.opts.count;
+    if (c.barEl) c.barEl.style.width = clamp(c.progress / c.opts.count * 100, 0, 100) + '%';
+  }
+  function shakeEl(e) { e.classList.remove('cg-shake'); void e.offsetWidth; e.classList.add('cg-shake'); }
+
+  const BUILD = {};
+  BUILD.reps = function (c, body) {
+    const gap = repGap(c.opts.name || ''); let last = 0;
+    const tap = el('button', 'cg-tap', '+1 rep'); tap.type = 'button';
+    body.appendChild(c.bigEl); body.appendChild(c.barWrap); body.appendChild(tap);
+    body.appendChild(el('div', 'cg-hint', 'Do one real rep, then tap. Taps closer than ' + (gap / 1000).toFixed(1) + 's apart are ignored. This is an honour system \u2014 the app cannot see your body.'));
+    const undo = el('button', 'cg-link', '\u22121 (mis-tap)'); undo.type = 'button'; body.appendChild(undo);
+    tap.addEventListener('click', () => {
+      const now = Date.now();
+      if (now - last < gap) { warn(c, 'Slow down \u2014 count real reps only'); shakeEl(tap); return; }
+      last = now; warn(c, ''); c.progress++; persist(c); buzz(25); updProg(c);
+      if (c.progress >= c.opts.count) finish('done');
+    });
+    undo.addEventListener('click', () => { if (c.progress > 0) { c.progress--; persist(c); updProg(c); } });
+  };
+  BUILD.math = function (c, body) {
+    let q = null, locked = false, wrong = 0;
+    const qEl = el('div', 'cg-q'), grid = el('div', 'cg-opts');
+    body.appendChild(c.bigEl); body.appendChild(c.barWrap); body.appendChild(qEl); body.appendChild(grid);
+    body.appendChild(el('div', 'cg-hint', 'Tap the correct answer. A wrong answer locks the buttons for 2 seconds and changes the question.'));
+    function next() {
+      q = mathQ(c.progress + wrong); qEl.textContent = q.q + ' = ?'; grid.textContent = '';
+      q.opts.forEach((v) => { const b = el('button', 'cg-opt', String(v)); b.type = 'button'; b.addEventListener('click', () => pick(b, v)); grid.appendChild(b); });
+    }
+    function pick(b, v) {
+      if (locked) return;
+      if (v === q.a) { warn(c, ''); c.progress++; persist(c); updProg(c); if (c.progress >= c.opts.count) { finish('done'); return; } next(); }
+      else { wrong++; locked = true; b.classList.add('bad'); warn(c, 'Wrong \u2014 wait 2 seconds'); Array.from(grid.children).forEach((x) => { x.disabled = true; }); setT(c, () => { locked = false; warn(c, ''); next(); }, 2000); }
+    }
+    next();
+  };
+  BUILD.breath = function (c, body) {
+    const CYCLE = 19;                    // 4 s in, 7 s hold, 8 s out
+    const circle = el('div', 'cg-circle'), label = el('div', 'cg-breath', 'Get ready\u2026');
+    body.appendChild(c.bigEl); body.appendChild(c.barWrap); body.appendChild(circle); body.appendChild(label);
+    body.appendChild(el('div', 'cg-hint', 'Follow the circle: breathe in 4s, hold 7s, breathe out 8s. The timer pauses if you leave the screen. It checks time, not your breathing.'));
+    let t = 0, last = Date.now();
+    const iv = setInterval(() => {
+      const now = Date.now(), dt = clamp((now - last) / 1000, 0, 1); last = now;
+      if (document.visibilityState === 'hidden') return;
+      t += dt;
+      if (t >= CYCLE) { t = 0; c.progress++; persist(c); updProg(c); if (c.progress >= c.opts.count) { finish('done'); return; } }
+      const ph = t < 4 ? ['Breathe in', 4 - t, 1.4] : t < 11 ? ['Hold', 11 - t, 1.4] : ['Breathe out slowly', 19 - t, 0.8];
+      label.textContent = ph[0] + ' \u2014 ' + Math.ceil(ph[1]) + 's'; circle.style.transform = 'scale(' + ph[2] + ')';
+    }, 250);
+    c.cleanup.push(() => clearInterval(iv));
+  };
+  BUILD.shake = function (c, body) {
+    let heard = false, lastShake = 0;
+    body.appendChild(c.bigEl); body.appendChild(c.barWrap);
+    body.appendChild(el('div', 'cg-hint', 'Shake your phone firmly. Each strong shake counts once.'));
+    function onMotion(e) {
+      const g = e.accelerationIncludingGravity, a = g || e.acceleration; if (!a) return;
+      const x = a.x || 0, y = a.y || 0, z = a.z || 0; heard = true;
+      const mag = Math.sqrt(x * x + y * y + z * z), now = Date.now();
+      if (Math.abs(mag - (g ? 9.8 : 0)) > 14 && now - lastShake > 350) { lastShake = now; c.progress++; persist(c); updProg(c); buzz(20); if (c.progress >= c.opts.count) finish('done'); }
+    }
+    window.addEventListener('devicemotion', onMotion); c.cleanup.push(() => window.removeEventListener('devicemotion', onMotion));
+    try {
+      if (typeof DeviceMotionEvent !== 'undefined' && typeof DeviceMotionEvent.requestPermission === 'function') {   // iOS: needs a tap
+        const b = el('button', 'cg-btn', 'Enable motion sensor'); b.type = 'button';
+        b.addEventListener('click', () => { DeviceMotionEvent.requestPermission().then((r) => { if (r !== 'granted') warn(c, 'Motion permission denied \u2014 pick another challenge'); }).catch(() => {}); });
+        body.appendChild(b);
+      }
+    } catch (e) {}
+    setT(c, () => {                      // no sensor data at all -> offer tap counting instead of trapping the user
+      if (heard || !cur || cur !== c) return;
+      const sw = el('button', 'cg-btn', 'No motion sensor found \u2014 switch to tap counting'); sw.type = 'button';
+      sw.addEventListener('click', () => { c.opts.type = 'reps'; c.opts.name = 'Reps'; c.progress = 0; body.textContent = ''; BUILD.reps(c, body); updProg(c); });
+      body.appendChild(sw);
+    }, 4000);
+  };
+
+  function buildFoot(c, foot) {
+    if (!c.opts.allowSkip) return;
+    const isAlarm = c.opts.kind === 'alarm';
+    const link = el('button', 'cg-link', isAlarm ? 'Emergency stop' : "Can't do this now?"); link.type = 'button';
+    link.addEventListener('click', () => {
+      foot.textContent = ''; let left = isAlarm ? 45 : 90;
+      const msg = el('div', 'cg-hint'), inp = el('input', 'cg-input'), go = el('button', 'cg-btn', 'Skip'); inp.placeholder = 'type STOP'; inp.setAttribute('autocomplete', 'off'); go.type = 'button'; go.disabled = true;
+      foot.appendChild(msg); foot.appendChild(inp); foot.appendChild(go);
+      const upd = () => { msg.textContent = left > 0 ? 'Skip unlocks in ' + left + 's, then type STOP. (This is logged.)' : 'Type STOP to skip. (This is logged.)'; go.disabled = !(left <= 0 && inp.value.trim().toUpperCase() === 'STOP'); };
+      inp.addEventListener('input', upd);
+      const iv = setInterval(() => { if (left > 0) left--; upd(); }, 1000); c.cleanup.push(() => clearInterval(iv)); upd();
+      go.addEventListener('click', () => { if (!go.disabled) finish('skip'); });
+    });
+    foot.appendChild(link);
+  }
+
+  function openOverlay(opts, resolve) {
+    injectCss();
+    const o = Object.assign({ kind: 'test', title: 'Challenge', sub: '', type: 'reps', name: 'Push-ups', count: 10, ring: false, allowSkip: true, progress: 0 }, opts);
+    const ch = cleanChallenge(o); o.type = ch.type; o.name = ch.name; o.count = ch.count;
+    const overlay = el('div', 'cg-overlay'); overlay.id = 'cgOverlay'; overlay.setAttribute('role', 'dialog'); overlay.setAttribute('aria-modal', 'true'); overlay.tabIndex = -1;
+    const box = el('div', 'cg-box'); overlay.appendChild(box);
+    box.appendChild(el('div', 'cg-emoji', o.kind === 'alarm' ? '\u23F0' : '\uD83D\uDEE1\uFE0F'));
+    box.appendChild(el('div', 'cg-title', o.title)); box.appendChild(el('div', 'cg-sub', o.sub));
+    const c = { overlay: overlay, opts: o, resolve: resolve, progress: clamp(parseInt(o.progress, 10) || 0, 0, o.count), cleanup: [], finished: false };
+    c.bigEl = el('div', 'cg-big'); const bar = el('div', 'cg-bar'); bar.appendChild(el('div')); c.barEl = bar.firstChild; c.barWrap = bar;
+    c.barEl = bar.firstChild; c.warnEl = el('div', 'cg-warn');
+    const body = el('div', 'cg-body'); box.appendChild(body); box.appendChild(c.warnEl);
+    const snd = el('button', 'cg-btn cg-sound', '\uD83D\uDD0A Tap to enable the alarm sound'); snd.type = 'button'; snd.hidden = true; box.appendChild(snd);
+    snd.addEventListener('click', () => { Siren.resume(); snd.hidden = true; });
+    const foot = el('div', 'cg-foot'); box.appendChild(foot);
+    cur = c; document.body.appendChild(overlay); document.body.classList.add('cg-lock');
+    BUILD[o.type](c, body); updProg(c); buildFoot(c, foot);
+    if (o.kind === 'test') box.insertBefore(el('div', 'cg-hint', 'Practice run \u2014 nothing is recorded.'), body);
+    // keep focus inside the overlay while it is open
+    const trap = (e) => { if (cur === c && !overlay.contains(e.target)) { e.stopPropagation(); const f = overlay.querySelector('button,input'); if (f) f.focus(); } };
+    document.addEventListener('focusin', trap, true); c.cleanup.push(() => document.removeEventListener('focusin', trap, true));
+    if (o.ring) {
+      Siren.start();
+      const chk = setInterval(() => { snd.hidden = !Siren.blocked(); }, 500); c.cleanup.push(() => clearInterval(chk));
+    }
+    acquireWake(); c.wake = true;
+    try { overlay.focus(); } catch (e) {}
+  }
+  function finish(reason) {
+    if (!cur || cur.finished) return;
+    const c = cur; c.finished = true;
+    c.cleanup.forEach((f) => { try { f(); } catch (e) {} });
+    if (c.opts.ring) Siren.stop();
+    if (c.wake) releaseWake();
+    try { c.overlay.remove(); } catch (e) {}
+    document.body.classList.remove('cg-lock'); cur = null;
+    try { c.resolve({ ok: reason === 'done', reason: reason, progress: c.progress, opts: c.opts }); } catch (e) {}
+    if (suspended) { const s = suspended; suspended = null; openOverlay(s.opts, s.resolve); }       // resume a gate that an alarm interrupted
+    else if (queue.length) { const q = queue.shift(); openOverlay(q.opts, q.resolve); }
+  }
+  /* Opens a challenge. Resolves {ok, reason:'done'|'skip', progress}. An alarm pre-empts a screen-time gate (which resumes afterwards). */
+  function run(opts) {
+    return new Promise((resolve) => {
+      if (cur) {
+        if (opts.kind === 'alarm' && cur.opts.kind !== 'alarm') {
+          const c = cur; c.cleanup.forEach((f) => { try { f(); } catch (e) {} }); if (c.wake) releaseWake(); try { c.overlay.remove(); } catch (e) {}
+          cur = null; suspended = { opts: Object.assign({}, c.opts, { progress: c.progress }), resolve: c.resolve };
+        } else { queue.push({ opts: opts, resolve: resolve }); return; }
+      }
+      openOverlay(opts, resolve);
+    });
+  }
+
+  /* ───────── Hunter sync: reps done here also count toward today's Hunter quest ───────── */
+  function hunterSync(ch, kind) {
+    try {
+      if (kind === 'test' || ch.type !== 'reps' || !cfg().hunterSync) return;
+      const id = HUNTER_IDS[String(ch.name || '').toLowerCase()];
+      if (id && typeof HunterSystem !== 'undefined' && HunterSystem && typeof HunterSystem.bump === 'function') HunterSystem.bump(id, ch.count);
+    } catch (e) { console.warn('[Gate] hunter sync', e); }
+  }
+
+  /* ───────── Focus Guard: lock after N minutes of ACTIVE use ───────── */
+  const G = { last: Date.now(), lastInteract: Date.now() };
+  function openGate() {
+    const s = gstate(); if (!s.locked) return;
+    const c = cfg();
+    run({ kind: 'screen', title: 'Time for a break', sub: 'You have been in COS for about ' + Math.max(1, Math.round(s.sinceBreakSec / 60)) + ' min. Finish this challenge to keep going.',
+      type: s.locked.type, name: s.locked.name, count: s.locked.count, progress: s.locked.progress, allowSkip: c.allowSkip })
+      .then((res) => {
+        const st = gstate();
+        if (res.reason === 'done') {
+          st.sinceBreakSec = 0; st.breaksToday++; st.locked = null; saveSt(st);
+          logEv('gate.completed', { type: res.opts.type, count: res.opts.count }); hunterSync(res.opts, 'screen'); toast('\u2705 Break complete \u2014 welcome back');
+        } else if (res.reason === 'skip') {
+          st.sinceBreakSec = 0; st.skipsToday++; st.locked = null; saveSt(st); logEv('gate.skipped', { type: res.opts.type }); toast('Break skipped (logged)');
+        }
+        updateStatus();
+      });
+  }
+  function lock() {
+    const c = cfg(), s = gstate(); if (s.locked || !c.enabled) return;
+    s.locked = { type: c.type, name: c.name, count: c.count, progress: 0, startedAt: Date.now() }; saveSt(s);
+    logEv('gate.locked', { sinceMin: Math.round(s.sinceBreakSec / 60), todayMin: Math.round(s.todaySec / 60), type: c.type });
+    openGate();
+  }
+  function tick() {
+    const now = Date.now(), dt = clamp((now - G.last) / 1000, 0, 15); G.last = now;
+    const s = gstate(), k = dayKey();
+    if (s.date !== k) { s.date = k; s.todaySec = 0; s.breaksToday = 0; s.skipsToday = 0; }
+    const idle = (now - G.lastInteract) / 1000;
+    if (idle >= 600) s.sinceBreakSec = 0;                               // 10 minutes without touching the app already counts as a break
+    const active = document.visibilityState !== 'hidden' && idle < 90 && !cur && !s.locked;
+    if (active) { s.todaySec += dt; s.sinceBreakSec += dt; }
+    saveSt(s);
+    const c = cfg(); if (c.enabled && !s.locked && s.sinceBreakSec >= c.limitMin * 60) lock();
+    updateStatus();
+  }
+  ['pointerdown', 'keydown', 'touchstart', 'wheel', 'scroll'].forEach((t) => document.addEventListener(t, () => { G.lastInteract = Date.now(); }, { capture: true, passive: true }));
+
+  /* ───────── challenge alarms ───────── */
+  function ring(a, resume) {
+    const ch = cleanChallenge(a && a.challenge);
+    const rec = { alarmId: a && a.id, label: String((a && a.label) || 'Alarm').slice(0, 60), time: String((a && a.time) || '').slice(0, 8), challenge: ch, startedAt: (resume && resume.startedAt) || Date.now(), progress: (resume && resume.progress) || 0 };
+    lsSet(RING_KEY, rec); if (!resume) logEv('alarm.ring', { type: ch.type, count: ch.count });
+    try { if (typeof Notification !== 'undefined' && Notification.permission === 'granted') new Notification('\u23F0 ' + rec.label, { body: 'Open COS and finish the challenge to stop the alarm' }); } catch (e) {}
+    return run({ kind: 'alarm', ring: true, title: rec.label, sub: (rec.time ? rec.time + ' \u2014 ' : '') + 'the alarm stops only when you finish the challenge.', type: ch.type, name: ch.name, count: ch.count, allowSkip: true, progress: rec.progress })
+      .then((res) => {
+        try { localStorage.removeItem(RING_KEY); } catch (e) {}
+        if (res.reason === 'done') { logEv('alarm.dismissed', { type: ch.type, count: ch.count }); hunterSync(ch, 'alarm'); toast('\u2705 Alarm stopped. Good morning!'); }
+        else if (res.reason === 'skip') { logEv('alarm.skipped', { type: ch.type }); toast('Alarm stopped (emergency stop, logged)'); }
+        return res;
+      });
+  }
+
+  /* ───────── bedside mode: keeps the screen on so a web alarm can actually ring ───────── */
+  let bed = null;
+  function nextAlarmText() {
+    try {
+      const list = lsGet('cos_alarms', []); const now = new Date(); let best = null;
+      (Array.isArray(list) ? list : []).forEach((a) => {
+        if (!a || !a.active || !a.time) return; const hm = String(a.time).split(':');
+        for (let add = 0; add < 8; add++) {
+          const d = new Date(now); d.setDate(d.getDate() + add); d.setHours(parseInt(hm[0], 10) || 0, parseInt(hm[1], 10) || 0, 0, 0); if (d <= now) continue;
+          const dow = d.getDay(); if ((a.repeat === 'weekdays' && (dow === 0 || dow === 6)) || (a.repeat === 'weekends' && dow !== 0 && dow !== 6)) continue;
+          if (a.repeat === 'once' && a.lastFired === d.toDateString()) continue;
+          if (!best || d < best.d) best = { d: d, a: a }; break;
+        }
+      });
+      if (!best) return 'No alarm set';
+      const mins = Math.round((best.d - now) / 60000); return 'Next alarm ' + best.a.time + ' \u00B7 in ' + Math.floor(mins / 60) + 'h ' + (mins % 60) + 'm' + (best.a.challenge ? ' \u00B7 challenge' : '');
+    } catch (e) { return ''; }
+  }
+  function exitBedside() { if (!bed) return; clearInterval(bed.iv); try { bed.overlay.remove(); } catch (e) {} releaseWake(); bed = null; const b = $('bedsideBtn'); if (b) b.textContent = '\uD83C\uDF19 Bedside mode (keep screen on)'; }
+  function bedside() {
+    if (bed) { exitBedside(); return; }
+    injectCss();
+    const overlay = el('div', 'cg-bed'), clk = el('div', 'clk'), nxt = el('div', 'nxt'), ex = el('button', 'cg-btn', 'Exit bedside mode'); ex.type = 'button';
+    overlay.appendChild(clk); overlay.appendChild(nxt); overlay.appendChild(ex); overlay.appendChild(el('div', 'cg-hint', 'Keep COS open and the phone plugged in. If the phone locks or the app closes, this alarm will not ring \u2014 keep a normal phone alarm as backup.'));
+    const upd = () => { const d = new Date(); clk.textContent = String(d.getHours()).padStart(2, '0') + ':' + String(d.getMinutes()).padStart(2, '0'); nxt.textContent = nextAlarmText(); };
+    upd(); const iv = setInterval(upd, 1000); ex.addEventListener('click', exitBedside);
+    document.body.appendChild(overlay); acquireWake(); bed = { overlay: overlay, iv: iv };
+    const b = $('bedsideBtn'); if (b) b.textContent = '\uD83C\uDF19 Exit bedside mode';
+  }
+
+  /* ───────── Settings card ───────── */
+  function fmtMin(sec) { return Math.round(sec / 60); }
+  function updateStatus() {
+    const t = $('cgStatus'); if (!t) return;
+    const s = gstate(), c = cfg();
+    const txt = 'Active use since last break: ' + fmtMin(s.sinceBreakSec) + ' min' + (c.enabled ? ' of ' + c.limitMin : '') + ' \u00B7 today: ' + fmtMin(s.todaySec) + ' min \u00B7 breaks: ' + s.breaksToday + ' \u00B7 skips: ' + s.skipsToday;
+    if (t.textContent !== txt) t.textContent = txt;
+  }
+  const CHOICES = [['reps:Push-ups', '\uD83D\uDCAA Push-ups'], ['reps:Squats', '\uD83E\uDDB5 Squats'], ['reps:Sit-ups', '\uD83D\uDD25 Sit-ups'], ['math:', '\uD83E\uDDEE Math problems'], ['breath:', '\uD83E\uDEC1 Breathing cycles'], ['shake:', '\uD83D\uDCF3 Shake phone']];
+  function injectSettings() {
+    const panel = $('tab-settings'); if (!panel || $('cgCard')) return;
+    injectCss();
+    const card = el('div', 'card'); card.id = 'cgCard'; card.style.border = '1px solid rgba(124,58,237,.35)';
+    const title = el('div', 'card-title'); const em = el('span', 'emoji', '\uD83D\uDEE1\uFE0F'); title.appendChild(em); title.appendChild(document.createTextNode(' Focus Guard (break gate)')); card.appendChild(title);
+    card.appendChild(el('div', '', 'After this much ACTIVE use (screen on and you are touching the app) COS locks until you finish a challenge. It only works inside COS \u2014 it cannot block other apps or your phone, and clearing browser data resets it.')).style.cssText = 'font-size:12px;color:var(--text3);line-height:1.5;margin-bottom:10px';
+    const row = (label, node) => { const g = el('div', 'form-group'); g.appendChild(el('label', 'form-label', label)); g.appendChild(node); return g; };
+    const sel = (id, opts) => { const s = el('select', 'form-select'); s.id = id; opts.forEach((o) => { const op = el('option', '', o[1]); op.value = o[0]; s.appendChild(op); }); return s; };
+    const num = (id, min, max) => { const i = el('input', 'form-input'); i.id = id; i.type = 'number'; i.min = min; i.max = max; return i; };
+    const on = sel('cgEnabled', [['0', 'Off'], ['1', 'On']]), lim = num('cgLimit', 1, 480), ch = sel('cgChallenge', CHOICES), cnt = num('cgCount', 1, 200), skip = sel('cgSkip', [['1', 'Yes (90 s wait + type STOP)'], ['0', 'No']]), hs = sel('cgHunter', [['1', 'Yes'], ['0', 'No']]);
+    const r1 = el('div', 'form-row'); r1.appendChild(row('Break gate', on)); r1.appendChild(row('Lock after (min of use)', lim));
+    const r2 = el('div', 'form-row'); r2.appendChild(row('Challenge', ch)); r2.appendChild(row('How many', cnt));
+    const r3 = el('div', 'form-row'); r3.appendChild(row('Emergency skip', skip)); r3.appendChild(row('Count reps in Hunter quests', hs));
+    card.appendChild(r1); card.appendChild(r2); card.appendChild(r3);
+    const status = el('div', ''); status.id = 'cgStatus'; status.style.cssText = 'font-size:12px;color:var(--text2);margin:6px 0 10px'; card.appendChild(status);
+    const test = el('button', 'btn btn-secondary btn-sm btn-block', '\u25B6 Try a challenge now (practice)'); test.type = 'button'; card.appendChild(test);
+    const hdr = panel.querySelector('.section-header'); if (hdr && hdr.parentNode === panel) hdr.insertAdjacentElement('afterend', card); else panel.insertBefore(card, panel.firstChild);
+    function load() { const c = cfg(); on.value = c.enabled ? '1' : '0'; lim.value = c.limitMin; ch.value = c.type + ':' + (c.type === 'reps' ? c.name : ''); cnt.value = c.count; skip.value = c.allowSkip ? '1' : '0'; hs.value = c.hunterSync ? '1' : '0'; }
+    function save() {
+      const parts = ch.value.split(':'), type = parts[0], c = cfg();
+      const prevType = c.type;
+      c.enabled = on.value === '1'; c.limitMin = clamp(parseInt(lim.value, 10) || 30, 1, 480); c.type = type; c.name = parts[1] || ''; c.allowSkip = skip.value === '1'; c.hunterSync = hs.value === '1';
+      let n = parseInt(cnt.value, 10); if (!n || type !== prevType) n = cleanChallenge({ type: type, count: type !== prevType ? 0 : n }).count; c.count = clamp(n, 1, 200); cnt.value = c.count;
+      saveCfg(c); updateStatus();
+    }
+    [on, lim, ch, cnt, skip, hs].forEach((x) => x.addEventListener('change', save));
+    test.addEventListener('click', () => { const c = cfg(); run({ kind: 'test', title: 'Practice run', sub: 'This is what the break gate asks of you.', type: c.type, name: c.name, count: c.count, allowSkip: true }); });
+    load(); updateStatus();
+  }
+
+  /* ───────── start-up ───────── */
+  function init() {
+    injectCss(); injectSettings();
+    setInterval(tick, 5000);
+    try {   // resume what was interrupted by a reload
+      const r = lsGet(RING_KEY, null);
+      if (r && r.startedAt && Date.now() - r.startedAt < 30 * 60 * 1000) ring({ id: r.alarmId, label: r.label, time: r.time, challenge: r.challenge }, { progress: r.progress, startedAt: r.startedAt });
+      else if (r) localStorage.removeItem(RING_KEY);
+      if (gstate().locked) openGate();
+    } catch (e) { console.warn('[Gate] resume', e); }
+  }
+  window.ChallengeGate = {
+    version: '1.0', run: run, ring: ring, bedside: bedside, test: () => { const c = cfg(); return run({ kind: 'test', title: 'Practice run', type: c.type, name: c.name, count: c.count, allowSkip: true }); },
+    guard: { cfg: cfg, saveCfg: saveCfg, state: gstate, tick: tick, lock: lock },
+    _t: { mathQ, repGap, cleanChallenge, Siren, nextAlarmText, current: () => cur, finish },
+  };
+  if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', init); else init();
 })();
 
 </script>
